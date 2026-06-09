@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>自立活動マッチングアプリ（プロ仕様カスタム版）</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        :root {
+            --accent-color: #3b82f6;
+            --success-color: #10b981;
+            --danger-color: #ef4444;
+        }
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body { margin: 0; padding: 0; font-family: 'Helvetica Neue', Arial, sans-serif; overflow: hidden; height: 100vh; background: #000; }
+        
+        #app-container { display: flex; width: 100vw; height: 100vh; overflow: hidden; }
+
+        /* ================= 子ども操作画面 ================= */
+        #game-screen { flex: 1; position: relative; height: 100vh; overflow: hidden; background: #fff; }
+        .bg-half { position: absolute; left: 0; width: 100%; transition: background-color 0.1s; }
+        #upper-bg { top: 0; height: 50vh; border-bottom: 4px dashed #cbd5e1; cursor: pointer; }
+        #lower-bg { top: 50vh; height: 50vh; }
+
+        #area-resizer {
+            position: absolute; left: 0; width: 100%; height: 24px; 
+            background: rgba(59, 130, 246, 0.8); border-top: 2px solid #ffffff; border-bottom: 2px solid #ffffff;
+            cursor: ns-resize; z-index: 9995; display: none; align-items: center; justify-content: center;
+            color: #ffffff; font-weight: bold; font-size: 11px; box-shadow: 0 4px 8px rgba(0,0,0,0.2); touch-action: none;
+        }
+
+        #stage-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; }
+
+        /* オブジェクト＆ターゲット共通描画スタイル */
+        .game-object {
+            display: flex; justify-content: center; align-items: center;
+            position: absolute; touch-action: none; cursor: grab; pointer-events: auto; z-index: 20;
+        }
+        .game-object svg, .target-area svg { width: 100%; height: 100%; position: absolute; top: 0; left: 0; }
+        .game-object svg { filter: drop-shadow(0px 8px 12px rgba(0,0,0,0.25)); }
+
+        /* テキスト表示共通 */
+        .text-overlay { position: relative; z-index: 5; pointer-events: none; text-align: center; width: 100%; padding: 4px; border-radius: 4px; line-height: 1.2; }
+        .game-object.type-triangle .text-overlay { padding-top: 20px; }
+
+        .image-object { background-size: cover; background-position: center; border-radius: 16px; box-shadow: 0 8px 16px rgba(0,0,0,0.2); }
+
+        /* ターゲットエリア */
+        .target-area { display: flex; flex-direction: column; justify-content: center; align-items: center; position: absolute; pointer-events: auto; cursor: pointer; }
+        .target-area.image-target { background-size: cover; background-position: center; border: 4px solid #94a3b8; border-radius: 20px; }
+
+        /* 押しっぱなしボタン共通 */
+        .longpress-btn {
+            position: absolute; z-index: 9999; background: #1e293b; color: #ffffff; border: 2px solid #ffffff;
+            padding: 12px 20px; font-size: 16px; font-weight: bold; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+            transition: background-color 0.2s; text-align: center;
+        }
+        #to-setup-btn { top: 15px; left: 15px; }
+        #to-first-btn { top: 15px; right: 15px; }
+        
+        #next-btn { display: none; position: absolute; right: 25px; width: 90px; height: 90px; border-radius: 50%; background: var(--success-color); font-size: 36px; z-index: 100; box-shadow: 0 6px 14px rgba(0,0,0,0.3); color: white; border: none; align-items: center; justify-content: center; cursor: pointer;}
+
+        .success-flash { animation: celebrate 0.4s ease 2; }
+        @keyframes celebrate { 0% { opacity: 1; } 50% { opacity: 0.4; background-color: #fef08a; } 100% { opacity: 1; } }
+        
+        /* ================= 先生用設定サイドバー ================= */
+        #setup-sidebar { width: 440px; height: 100vh; background: #e2e8f0; border-left: 3px solid #cbd5e1; display: none; flex-direction: column; z-index: 200; box-shadow: -4px 0 20px rgba(0,0,0,0.15); }
+        .sidebar-header { padding: 15px; background: #1e293b; color: white; display: flex; justify-content: space-between; align-items: center; }
+        .sidebar-tabs { display: flex; background: #334155; }
+        .tab-btn { flex: 1; padding: 10px; background: transparent; color: #94a3b8; border: none; cursor: pointer; font-weight: bold; font-size: 13px; text-align: center;}
+        .tab-btn.active-tab { background: #e2e8f0; color: #1e293b; border-radius: 8px 8px 0 0; }
+        .sidebar-content { flex: 1; padding: 15px; overflow-y: auto; scroll-behavior: smooth; }
+        
+        /* アコーディオン対応課題セクション */
+        .config-section { background: white; padding: 15px; margin-bottom: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); transition: border-color 0.3s, box-shadow 0.3s; }
+        .config-section h3 { margin-top: 0; margin-bottom: 12px; font-size: 14px; border-bottom: 2px solid #cbd5e1; padding-bottom: 5px; color: #1e293b; text-transform: uppercase; }
+        
+        /* カード伸縮用内部ボディ */
+        .task-card-body { display: none; margin-top: 10px; }
+        .task-card-body.is-open { display: block; }
+        
+        .sub-section-title { font-size: 13px; font-weight: bold; color: #0284c7; background: #f0f9ff; padding: 4px 8px; margin-top: 15px; margin-bottom: 10px; border-left: 4px solid #0284c7; }
+        
+        .form-group { margin-bottom: 10px; }
+        .form-group-inline { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+        .form-group-inline > * { flex: 1; }
+        
+        label { display: block; font-weight: bold; margin-bottom: 3px; color: #475569; font-size: 12px; }
+        input[type="text"], input[type="number"], select, button.action-btn { width: 100%; padding: 7px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; }
+        button.action-btn { background: var(--accent-color); color: white; font-weight: bold; border: none; cursor: pointer; margin-top: 5px; }
+        .btn-danger { background: var(--danger-color) !important; }
+        .btn-success { background: var(--success-color) !important; }
+        .btn-secondary { background: #64748b !important; }
+        
+        .item-builder { border: 1px solid #cbd5e1; padding: 10px; border-radius: 6px; margin-bottom: 10px; background: #f8fafc; transition: border-color 0.3s; }
+        
+        /* カラーピッカー & 共通パレット周り */
+        .color-picker-block { background: #f8fafc; padding: 8px; border: 1px solid #e2e8f0; border-radius: 6px; margin-top: 4px; width: 100%; }
+        .color-picker-wrapper { display: flex; align-items: center; gap: 8px; justify-content: space-between; width: 100%; }
+        .color-picker-input { width: 55px; height: 32px; padding: 0; border: 1px solid #cbd5e1; border-radius: 4px; cursor: pointer; background: none; }
+        .palette-container { display: flex; align-items: center; gap: 4px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #e2e8f0; flex-wrap: wrap; }
+        .palette-dot { width: 20px; height: 20px; border-radius: 50%; border: 1px solid #cbd5e1; cursor: pointer; position: relative; box-shadow: inset 0 1px 2px rgba(0,0,0,0.1); transition: transform 0.1s; }
+        .palette-dot:hover { transform: scale(1.15); z-index: 2; }
+        .btn-save-palette { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 9px; padding: 2px 5px; cursor: pointer; font-weight: bold; color: #475569; white-space: nowrap; }
+        .btn-save-palette:hover { background: #e2e8f0; }
+
+        .log-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        .log-table th, .log-table td { border: 1px solid #cbd5e1; padding: 6px; text-align: left; }
+        .log-table th { background: #f1f5f9; }
+
+        .batch-apply-btn { background: #f0fdf4 !important; color: #166534 !important; border: 1px dashed #bbf7d0 !important; font-size: 11px !important; padding: 4px 8px !important; margin-top: 6px; border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold; }
+        .batch-apply-btn:hover { background: #dcfce7 !important; }
+
+        .size-control-container { display: flex; align-items: center; gap: 8px; background: #fff; padding: 6px; border: 1px solid #cbd5e1; border-radius: 6px; margin-top: 4px; }
+        .size-slider { flex: 1; height: 6px; cursor: pointer; }
+        .size-num-input { width: 65px !important; text-align: center; padding: 4px !important; height: 28px; font-size: 13px; }
+
+        /* QRコード表示エリア */
+        .qr-display-container { display: flex; flex-direction: column; align-items: center; justify-content: center; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 15px; margin-top: 10px; }
+        #qr-code-box { background: white; padding: 10px; border-radius: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+
+        /* フラッシュ強調エフェクト */
+        @keyframes highlight-flash {
+            0% { background-color: #fef08a; box-shadow: 0 0 15px #f59e0b; }
+            100% { background-color: white; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        }
+        @keyframes highlight-flash-item {
+            0% { background-color: #fef08a; box-shadow: 0 0 15px #f59e0b; }
+            100% { background-color: #f8fafc; box-shadow: none; }
+        }
+        .flash-highlight { animation: highlight-flash 1s ease-out; border: 2px solid #f59e0b !important; }
+        .flash-highlight-item { animation: highlight-flash-item 1s ease-out; border: 2px solid #f59e0b !important; }
+    </style>
+</head>
+<body>
+
+    <div id="app-container">
+        
+        <div id="game-screen">
+            <div id="upper-bg" class="bg-half" onclick="handleBackgroundTap()"></div>
+            <div id="lower-bg" class="bg-half"></div>
+            <div id="area-resizer">↕ ここを上下にドラッグしてエリアの広さを調整</div>
+            <div id="stage-layer"></div>
+            
+            <button id="to-setup-btn" class="longpress-btn">⚙ 先生用設定<br><span style="font-size:9px;font-weight:normal;opacity:0.8;">(3秒長押し)</span></button>
+            <button id="to-first-btn" class="longpress-btn">↩ 最初に戻る<br><span style="font-size:9px;font-weight:normal;opacity:0.8;">(3秒長押し)</span></button>
+            <button id="next-btn" onclick="nextTask()">▶</button>
+        </div>
+
+        <div id="setup-sidebar">
+            <div class="sidebar-header">
+                <h3 style="margin:0; font-size:15px;">⚙ 先生用設定</h3>
+                <button onclick="closeSetupMode()" class="btn-success" style="width:auto; padding:5px 10px; font-size:12px; border:none; color:white; font-weight:bold; cursor:pointer; border-radius:4px;">閉じる ✕</button>
+            </div>
+            
+            <div class="sidebar-tabs">
+                <button id="tab-btn-task" class="tab-btn active-tab" onclick="switchTab('task')">📝 課題毎の設定</button>
+                <button id="tab-btn-env" class="tab-btn" onclick="switchTab('env')">🎨 環境設定</button>
+                <button id="tab-btn-log" class="tab-btn" onclick="switchTab('log')">📊 学習記録・その他</button>
+            </div>
+
+            <div class="sidebar-content" id="sidebar-scroll-body">
+                <div id="tab-content-task">
+                    <div id="tasks-list"></div>
+                    <button onclick="addNewTaskConfig()" class="action-btn" style="background: #0284c7; margin-top: 10px;">＋ 新しい課題を追加</button>
+                </div>
+
+                <div id="tab-content-env" style="display:none;">
+                    <div class="config-section">
+                        <h3>👤 生徒情報</h3>
+                        <div class="form-group">
+                            <label>生徒の名前:</label>
+                            <input type="text" id="student-name" value="たいよう" oninput="saveEnvSettings()">
+                        </div>
+                    </div>
+                    
+                    <div class="config-section" style="border-left: 4px solid var(--accent-color);">
+                        <h3>🔤 文字スタイル全体設定</h3>
+                        <p style="font-size:11px; color:#64748b; margin: 0 0 10px 0;">すべての課題のテキスト装飾を一度に標準（デフォルト）へリセットします。</p>
+                        <div class="form-group" style="margin-bottom: 12px;">
+                            <label>ターゲット文字全体設定:</label>
+                            <button onclick="resetAllTargetTextsToDefault()" class="action-btn btn-secondary" style="font-size:12px; padding:6px;">全ての課題のターゲット文字設定をデフォルトに設定する</button>
+                        </div>
+                        <div class="form-group">
+                            <label>オブジェクト文字全体設定:</label>
+                            <button onclick="resetAllItemTextsToDefault()" class="action-btn btn-secondary" style="font-size:12px; padding:6px;">全ての課題のオブジェクト文字設定をデフォルトに設定する</button>
+                        </div>
+                    </div>
+                    
+                    <div class="config-section">
+                        <h3>🔊 サウンド設定</h3>
+                        <div class="form-group" style="border-bottom: 1px dashed #cbd5e1; padding-bottom: 8px;">
+                            <label><input type="checkbox" id="sound-effect-toggle" checked onchange="saveEnvSettings()" style="width:auto; margin-right:4px;"> ⭕ 正解時にピンポン音を鳴らす</label>
+                        </div>
+                        <div class="form-group" style="margin-top:8px;">
+                            <label><input type="checkbox" id="wrong-sound-toggle" checked onchange="toggleWrongSoundSection(); saveEnvSettings();" style="width:auto; margin-right:4px;"> ❌ 不正解時に音・声を鳴らす</label>
+                        </div>
+                        <div id="wrong-sound-details">
+                            <div class="form-group">
+                                <label>不正解時の演出タイプ:</label>
+                                <select id="wrong-sound-type" onchange="toggleWrongSoundSection(); saveEnvSettings();">
+                                    <option value="speech-default">音声：「ちがうよ」と固定で喋る</option>
+                                    <option value="speech-custom">音声：好きな言葉を設定して喋る</option>
+                                    <option value="beep">効果音：電子音（ブブー音）</option>
+                                </select>
+                            </div>
+                            <div class="form-group" id="wrong-sound-custom-text-block" style="display:none;">
+                                <label>喋らせる言葉:</label>
+                                <input type="text" id="wrong-sound-custom-text" value="おしい！" oninput="saveEnvSettings()">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="tab-content-log" style="display:none;">
+                    <div class="config-section" style="border-left: 5px solid #a855f7;">
+                        <h3>📱 タブレット用QRコード</h3>
+                        <p style="font-size:11px; color:#64748b; margin: 0 0 8px 0;">このアプリの現在のURLを他の端末で開くためのQRコードです。iPad等のカメラで読み込むとすぐに同じアプリを起動できます。</p>
+                        <div class="qr-display-container">
+                            <div id="qr-code-box"></div>
+                            <div id="qr-url-text" style="font-size:10px; color:#64748b; margin-top:8px; word-break:break-all; text-align:center;"></div>
+                        </div>
+                    </div>
+
+                    <div class="config-section" style="border-left: 5px solid var(--success-color);">
+                        <h3>💾 個人別課題設定・記録のインポート／エクスポート</h3>
+                        <p style="font-size:11px; color:#64748b; margin: 0 0 10px 0;">生徒ごとの課題デザイン設定と過去の学習データを一本のCSVファイルで保存・読み込みできます。</p>
+                        <button onclick="downloadIntegratedCSV()" class="action-btn btn-success" style="margin-bottom: 8px;">📥 生徒別設定・記録CSVを保存</button>
+                        
+                        <label style="background: #64748b; color: white; padding: 8px; text-align: center; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: bold; display: block;">
+                            📤 生徒別設定・記録CSVを読み込み
+                            <input type="file" id="import-csv-file" accept=".csv" onchange="importIntegratedCSV(this)" style="display: none;">
+                        </label>
+                    </div>
+
+                    <div class="config-section">
+                        <h3>📊 セッションの学習記録</h3>
+                        <button onclick="clearLogs()" class="action-btn btn-danger" style="font-size:11px; padding:4px; width: auto; float: right;">ログクリア</button>
+                        <div style="clear: both; overflow-x: auto; margin-top:10px;">
+                            <table class="log-table">
+                                <thead><tr><th>日時</th><th>名前</th><th>課題</th><th>結果</th><th>誤答</th></tr></thead>
+                                <tbody id="log-table-body"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // --- 状態管理データ ---
+        let appState = {
+            studentName: 'たいよう',
+            soundEnabled: true,
+            wrongSoundEnabled: true,
+            wrongSoundType: 'speech-default',
+            wrongSoundCustomText: 'おしい！',
+            currentTaskIndex: 0,
+            openTaskCardIndex: 0, 
+            colorPalette: ["#ef4444", "#3b82f6", "#10b981", "#f59e0b", "#ffffff", "#cccccc", "#888888", "#000000"],
+            tasks: [
+                {
+                    targetName: "あかい まる",
+                    targetType: "shape",
+                    targetSize: 170,
+                    shape: "circle",
+                    borderRadiusType: "none",
+                    borderType: "solid", 
+                    borderColor: "#ef4444",
+                    fillType: "none",    
+                    fillColor: "#ef4444",
+                    
+                    showTargetName: true,
+                    targetNameColor: "#3b82f6",
+                    targetNameSize: "18", 
+                    targetNameBold: true,
+                    
+                    showInstruction: true,
+                    instructionText: "ここにいれてね",
+                    instructionColor: "#64748b",
+                    instructionSize: "14", 
+                    instructionBold: false,
+                    
+                    audioPrompt: "あか",
+                    tapAudioEnabled: true,
+                    upperHeightPercent: 50,
+                    upperBg: "#ffffff",
+                    lowerBg: "#f8fafc",
+                    
+                    items: [
+                        { 
+                            id: "i1", type: "shape", shape: "circle", borderRadiusType: "none",
+                            borderType: "none", borderColor: "#000000", fillType: "color", fillColor: "#ef4444",
+                            showText: true, text: "あか", textColor: "#ffffff", textSize: "20", 
+                            textBold: true, audioText: "あか", isCorrect: true, size: 130
+                        },
+                        { 
+                            id: "i2", type: "shape", shape: "square", borderRadiusType: "none",
+                            borderType: "none", borderColor: "#000000", fillType: "color", fillColor: "#3b82f6",
+                            showText: true, text: "あお", textColor: "#ffffff", textSize: "20", 
+                            textBold: true, audioText: "あお", isCorrect: false, size: 130
+                        }
+                    ]
+                }
+            ],
+            logs: []
+        };
+
+        let currentLogData = null;
+        let activeTab = 'task';
+        let longPressTimer = null;
+        let firstPressTimer = null;
+        let qrCodeInstance = null; // QRコード管理用変数
+
+        window.onload = function() {
+            const savedState = localStorage.getItem('matching_app_state_v17');
+            if (savedState) {
+                try { 
+                    let parsed = JSON.parse(savedState);
+                    if(parsed.tasks) {
+                        parsed.tasks.forEach(t => {
+                            if(!t.targetSize) t.targetSize = 170;
+                            if(t.tapAudioEnabled === undefined) t.tapAudioEnabled = true;
+                            if(isNaN(t.targetNameSize)) t.targetNameSize = t.targetNameSize === "24" ? 24 : t.targetNameSize === "32" ? 32 : 18;
+                            if(isNaN(t.instructionSize)) t.instructionSize = t.instructionSize === "18" ? 18 : 14;
+                            if(t.items) t.items.forEach(i => { 
+                                if(!i.size) i.size = 130; 
+                                if(isNaN(i.textSize)) i.textSize = i.textSize === "28" ? 28 : 20;
+                            });
+                        });
+                    }
+                    if(!parsed.colorPalette) {
+                        parsed.colorPalette = ["#ef4444", "#3b82f6", "#10b981", "#f59e0b", "#ffffff", "#cccccc", "#888888", "#000000"];
+                    }
+                    Object.assign(appState, parsed); 
+                } catch(e) { console.error(e); }
+            }
+            const savedLogs = localStorage.getItem('matching_app_logs_v17');
+            if (savedLogs) {
+                try { appState.logs = JSON.parse(savedLogs); } catch(e) { console.error(e); }
+            }
+
+            document.getElementById('student-name').value = appState.studentName;
+            document.getElementById('sound-effect-toggle').checked = appState.soundEnabled;
+            document.getElementById('wrong-sound-toggle').checked = appState.wrongSoundEnabled;
+            document.getElementById('wrong-sound-type').value = appState.wrongSoundType;
+            document.getElementById('wrong-sound-custom-text').value = appState.wrongSoundCustomText;
+
+            toggleWrongSoundSection();
+            initTask();
+            setupAreaResizer();
+            setupLongPressBtns();
+            renderSetupUI();
+            generateURLQRCode(); // 起動時にQRコード初期化
+        };
+
+        // --- ⚙️ QRコード自動生成処理 ---
+        function generateURLQRCode() {
+            const currentURL = window.location.href;
+            const qrBox = document.getElementById('qr-code-box');
+            const qrText = document.getElementById('qr-url-text');
+            if (!qrBox) return;
+
+            qrBox.innerHTML = ""; // クリア
+            qrText.innerText = currentURL;
+
+            try {
+                qrCodeInstance = new QRCode(qrBox, {
+                    text: currentURL,
+                    width: 160,
+                    height: 160,
+                    colorDark : "#000000",
+                    colorLight : "#ffffff",
+                    correctLevel : QRCode.CorrectLevel.M
+                });
+            } catch(e) {
+                qrBox.innerText = "QRコードの生成に失敗しました。(ローカルファイル制限など)";
+                console.error(e);
+            }
+        }
+
+        // --- 長押しボタンシステム（★5秒→3秒に短縮） ---
+        function setupLongPressBtns() {
+            const btnSetup = document.getElementById('to-setup-btn');
+            const startSetup = (e) => {
+                e.preventDefault();
+                btnSetup.style.backgroundColor = "var(--danger-color)";
+                longPressTimer = setTimeout(() => {
+                    btnSetup.style.backgroundColor = "#1e293b";
+                    openSetupModeDirect();
+                }, 3000); // 3秒に変更
+            };
+            const cancelSetup = () => { clearTimeout(longPressTimer); btnSetup.style.backgroundColor = "#1e293b"; };
+            btnSetup.addEventListener('mousedown', startSetup);
+            btnSetup.addEventListener('touchstart', startSetup, { passive: false });
+            btnSetup.addEventListener('mouseup', cancelSetup);
+            btnSetup.addEventListener('mouseleave', cancelSetup);
+            btnSetup.addEventListener('touchend', cancelSetup);
+
+            const btnFirst = document.getElementById('to-first-btn');
+            const startFirst = (e) => {
+                e.preventDefault();
+                btnFirst.style.backgroundColor = "var(--danger-color)";
+                firstPressTimer = setTimeout(() => {
+                    btnFirst.style.backgroundColor = "#1e293b";
+                    resetToFirstTask();
+                }, 3000); // 3秒に変更
+            };
+            const cancelFirst = () => { clearTimeout(firstPressTimer); btnFirst.style.backgroundColor = "#1e293b"; };
+            btnFirst.addEventListener('mousedown', startFirst);
+            btnFirst.addEventListener('touchstart', startFirst, { passive: false });
+            btnFirst.addEventListener('mouseup', cancelFirst);
+            btnFirst.addEventListener('mouseleave', cancelFirst);
+            btnFirst.addEventListener('touchend', cancelFirst);
+        }
+
+        function openSetupModeDirect() {
+            document.getElementById('setup-sidebar').style.display = 'flex';
+            document.getElementById('area-resizer').style.display = 'flex';
+            appState.openTaskCardIndex = appState.currentTaskIndex;
+            renderSetupUI();
+            initTaskPositionOnly();
+            if (activeTab === 'log') generateURLQRCode();
+        }
+
+        function resetToFirstTask() {
+            appState.currentTaskIndex = 0;
+            appState.openTaskCardIndex = 0;
+            currentLogData = null;
+            initTask();
+            renderSetupUI();
+            alert("最初の課題に戻りました。");
+        }
+
+        function focusAndHighlightSection(targetId, isItem = false) {
+            if (document.getElementById('setup-sidebar').style.display !== 'flex') {
+                openSetupModeDirect();
+            }
+            switchTab('task');
+
+            setTimeout(() => {
+                const el = document.getElementById(targetId);
+                if (el) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    const className = isItem ? 'flash-highlight-item' : 'flash-highlight';
+                    el.classList.add(className);
+                    setTimeout(() => el.classList.remove(className), 1000);
+                }
+            }, 150);
+        }
+
+        function handleBackgroundTap() {
+            const currentTask = appState.tasks[appState.currentTaskIndex];
+            if (!currentTask) return;
+
+            if (currentTask.targetType === 'color_area' && currentTask.tapAudioEnabled) {
+                speakText(currentTask.audioPrompt || currentTask.targetName);
+            }
+
+            if (document.getElementById('setup-sidebar').style.display === 'flex') {
+                focusAndHighlightSection(`target-section-box-${appState.currentTaskIndex}`, false);
+            }
+        }
+
+        function toggleWrongSoundSection() {
+            const isEnabled = document.getElementById('wrong-sound-toggle').checked;
+            const typeSelect = document.getElementById('wrong-sound-type').value;
+            document.getElementById('wrong-sound-details').style.display = isEnabled ? 'block' : 'none';
+            document.getElementById('wrong-sound-custom-text-block').style.display = (isEnabled && typeSelect === 'speech-custom') ? 'block' : 'none';
+        }
+
+        function saveEnvSettings() {
+            appState.studentName = document.getElementById('student-name').value;
+            appState.soundEnabled = document.getElementById('sound-effect-toggle').checked;
+            appState.wrongSoundEnabled = document.getElementById('wrong-sound-toggle').checked;
+            appState.wrongSoundType = document.getElementById('wrong-sound-type').value;
+            appState.wrongSoundCustomText = document.getElementById('wrong-sound-custom-text').value;
+            localStorage.setItem('matching_app_state_v17', JSON.stringify(appState));
+        }
+
+        function forceLiveUpdate() {
+            localStorage.setItem('matching_app_state_v17', JSON.stringify(appState));
+            executeInitTask(true);
+        }
+
+        function initTask() { executeInitTask(false); }
+
+        function resetAllTargetTextsToDefault() {
+            if(!confirm("すべての課題のターゲット文字設定をリセットします。よろしいですか？")) return;
+            appState.tasks.forEach(t => {
+                t.showTargetName = true; t.targetNameColor = "#3b82f6"; t.targetNameSize = 18; t.targetNameBold = true;
+                t.showInstruction = true; t.instructionText = t.instructionText || "ここにいれてね"; t.instructionColor = "#64748b"; t.instructionSize = 14; t.instructionBold = false;
+            });
+            forceLiveUpdate(); renderSetupUI(); alert("すべてのターゲット文字設定を初期化しました。");
+        }
+
+        function resetAllItemTextsToDefault() {
+            if(!confirm("すべての課題のオブジェクト文字設定をリセットします。よろしいですか？")) return;
+            appState.tasks.forEach(t => {
+                t.items.forEach(item => { item.showText = true; item.textColor = "#ffffff"; item.textSize = 20; item.textBold = true; });
+            });
+            forceLiveUpdate(); renderSetupUI(); alert("すべてのオブジェクト文字設定を初期化しました。");
+        }
+
+        // ================= 🎨 カラーパレット描画システム =================
+        function generateColorPickerUI(labelName, currentHex, onInputJSCode, uniqueIdForSave) {
+            let dotsHtml = "";
+            appState.colorPalette.forEach((color, idx) => {
+                dotsHtml += `<div class="palette-dot" style="background:${color};" title="この色を適用" onclick="applyPaletteColor('${uniqueIdForSave}', '${color}')" oncontextmenu="saveToPaletteSlot(${idx}, '${uniqueIdForSave}'); return false;" ontouchstart="startPaletteLongPress(event, ${idx}, '${uniqueIdForSave}')" ontouchend="endPaletteLongPress()"></div>`;
+            });
+
+            return `
+                <div class="color-picker-block">
+                    <div class="color-picker-wrapper">
+                        <label style="margin:0;">${labelName}</label>
+                        <input type="color" id="${uniqueIdForSave}" value="${currentHex}" oninput="${onInputJSCode}" class="color-picker-input">
+                        <button type="button" onclick="saveToPalettePrompt('${uniqueIdForSave}')" class="btn-save-palette">🎨 現在の色を保存</button>
+                    </div>
+                    <div class="palette-container">
+                        ${dotsHtml}
+                    </div>
+                </div>
+            `;
+        }
+
+        function applyPaletteColor(inputId, color) {
+            const picker = document.getElementById(inputId);
+            if (picker) {
+                picker.value = color;
+                picker.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        }
+
+        // ================= タブ切り替え制御 =================
+        function closeSetupMode() { document.getElementById('setup-sidebar').style.display = 'none'; document.getElementById('area-resizer').style.display = 'none'; initTaskPositionOnly(); }
+        function switchTab(tab) {
+            activeTab = tab; document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active-tab')); document.getElementById(`tab-btn-${tab}`).classList.add('active-tab');
+            document.getElementById('tab-content-task').style.display = tab === 'task' ? 'block' : 'none'; document.getElementById('tab-content-env').style.display = tab === 'env' ? 'block' : 'none'; document.getElementById('tab-content-log').style.display = tab === 'log' ? 'block' : 'none';
+            if(tab === 'log') {
+                renderLogsTable();
+                setTimeout(generateURLQRCode, 50); // タブ表示後にQRコードを確実に生成・描写
+            }
+        }
+
+        function saveToPalettePrompt(inputId) {
+            const picker = document.getElementById(inputId);
+            if (!picker) return;
+            const targetColor = picker.value;
+            
+            let message = "保存先のスロット番号（1〜8）を入力してください:\n\n";
+            appState.colorPalette.forEach((c, idx) => { message += `[${idx+1}] ${c}\n`; });
+            
+            const slotStr = prompt(message, "1");
+            if (slotStr === null) return;
+            const slotIdx = parseInt(slotStr) - 1;
+            
+            if (isNaN(slotIdx) || slotIdx < 0 || slotIdx > 7) {
+                alert("1〜8の数字を入力してください。");
+                return;
+            }
+            appState.colorPalette[slotIdx] = targetColor;
+            localStorage.setItem('matching_app_state_v17', JSON.stringify(appState));
+            renderSetupUI();
+        }
+
+        let paletteTouchTimer = null;
+        function startPaletteLongPress(e, idx, inputId) {
+            paletteTouchTimer = setTimeout(() => {
+                const picker = document.getElementById(inputId);
+                if(picker && confirm(`現在の選択色(${picker.value})をこのスロットに保存しますか？`)) {
+                    appState.colorPalette[idx] = picker.value;
+                    localStorage.setItem('matching_app_state_v17', JSON.stringify(appState));
+                    renderSetupUI();
+                }
+            }, 3000);
+        }
+        function endPaletteLongPress() { clearTimeout(paletteTouchTimer); }
+        function saveToPaletteSlot(idx, inputId) {
+            const picker = document.getElementById(inputId);
+            if(picker) {
+                appState.colorPalette[idx] = picker.value;
+                localStorage.setItem('matching_app_state_v17', JSON.stringify(appState));
+                renderSetupUI();
+            }
+        }
+
+        // ================= SVGレンダラー =================
+        function createAdvancedSvg(shape, borderRadiusType, borderType, borderColor, fillType, fillColor, isTarget) {
+            let r = 0; if (borderRadiusType === 'medium') r = 10; if (borderRadiusType === 'large') r = 25;
+            const finalFill = (fillType === 'none') ? 'transparent' : fillColor;
+            let strokeAttr = borderColor; let strokeWidth = "4"; let dashAttr = "";
+            if (borderType === 'none') { strokeAttr = "transparent"; strokeWidth = "0"; } 
+            else if (borderType === 'dashed') { dashAttr = isTarget ? 'stroke-dasharray="6,5"' : 'stroke-dasharray="5,4"'; }
+            const pad = 6; const size = 100 - (pad * 2);
+
+            if (shape === 'circle') return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="${44 - (borderType==='none'?0:1)}" fill="${finalFill}" stroke="${strokeAttr}" stroke-width="${strokeWidth}" ${dashAttr} /></svg>`;
+            if (shape === 'square') { let rectR = r * 1.1; return `<svg viewBox="0 0 100 100"><rect x="${pad}" y="${pad}" width="${size}" height="${size}" rx="${rectR}" ry="${rectR}" fill="${finalFill}" stroke="${strokeAttr}" stroke-width="${strokeWidth}" ${dashAttr} /></svg>`; }
+            if (shape === 'triangle') {
+                if (r === 0) return `<svg viewBox="0 0 100 100"><polygon points="50,8 92,88 8,88" fill="${finalFill}" stroke="${strokeAttr}" stroke-width="${strokeWidth}" ${dashAttr} /></svg>`;
+                else { let strokeW = r * 1.1 + parseFloat(strokeWidth); return `<svg viewBox="0 0 100 100"><polygon points="50,18 83,80 17,80" fill="${finalFill}" stroke="${strokeAttr}" stroke-width="${strokeW}" stroke-linejoin="round" ${dashAttr} /></svg>`; }
+            }
+            if (shape === 'star') {
+                if (r === 0) { const pts = "50,7 63,36 95,36 69,55 79,88 50,68 21,88 31,55 5,36 37,36"; return `<svg viewBox="0 0 100 100"><polygon points="${pts}" fill="${finalFill}" stroke="${strokeAttr}" stroke-width="${strokeWidth}" ${dashAttr} /></svg>`; } 
+                else { let strokeW = r * 0.4 + parseFloat(strokeWidth); return `<svg viewBox="0 0 100 100"><polygon points="${pts}" fill="${finalFill}" stroke="${strokeAttr}" stroke-width="${strokeW}" stroke-linejoin="round" ${dashAttr} /></svg>`; }
+            }
+            return '';
+        }
+
+        function executeInitTask(force = false) {
+            const stage = document.getElementById('stage-layer');
+            const nextBtn = document.getElementById('next-btn');
+            if (!force && document.querySelector('.game-object[data-dragging="true"]')) return;
+
+            stage.innerHTML = ""; nextBtn.style.display = "none";
+
+            if (appState.tasks.length === 0 || appState.currentTaskIndex >= appState.tasks.length) {
+                stage.innerHTML = `<div style='text-align:center; width:100%; margin-top:25vh; color:#1e293b; pointer-events:auto;'><h2>すべての課題が終わりました！👏</h2><button onclick='appState.currentTaskIndex=0;initTask();' class='action-btn btn-success' style='width:200px;'>もう一度やる</button></div>`;
+                return;
+            }
+
+            const currentTask = appState.tasks[appState.currentTaskIndex];
+            const pct = currentTask.upperHeightPercent || 50;
+            
+            document.getElementById('upper-bg').style.height = `${pct}vh`;
+            document.getElementById('lower-bg').style.top = `${pct}vh`;
+            document.getElementById('lower-bg').style.height = `${100 - pct}vh`;
+            document.getElementById('area-resizer').style.top = `calc(${pct}vh - 12px)`;
+            nextBtn.style.top = `calc(${pct}vh - 45px)`;
+            document.getElementById('upper-bg').style.backgroundColor = currentTask.targetType === 'color_area' ? (currentTask.fillColor || '#ef4444') : (currentTask.upperBg || '#ffffff');
+            document.getElementById('lower-bg').style.backgroundColor = currentTask.lowerBg || '#f8fafc';
+
+            if (!currentLogData) {
+                currentLogData = { timestamp: new Date().toLocaleString(), studentName: appState.studentName, taskIndex: appState.currentTaskIndex + 1, targetName: currentTask.targetName, errors: 0, totalDrags: 0, startTime: Date.now(), status: '未クリア' };
+            }
+
+            // --- ターゲット生成 ---
+            const targetEl = document.createElement('div');
+            targetEl.className = 'target-area'; targetEl.id = 'task-target-box';
+
+            const tSize = currentTask.targetSize || 170;
+            targetEl.style.width = `${tSize}px`;
+            targetEl.style.height = `${tSize}px`;
+
+            let instHtml = "";
+            if (currentTask.showInstruction && currentTask.instructionText && currentTask.instructionText.trim() !== "") {
+                const fBold = currentTask.instructionBold ? 'font-weight:bold;' : 'font-weight:normal;';
+                const fSize = currentTask.instructionSize || 14;
+                instHtml = `<div style="color:${currentTask.instructionColor}; font-size:${fSize}px; ${fBold} margin-bottom:4px;">${currentTask.instructionText}</div>`;
+            }
+            let nameHtml = "";
+            if (currentTask.showTargetName && currentTask.targetName && currentTask.targetName.trim() !== "") {
+                const nBold = currentTask.targetNameBold ? 'font-weight:bold;' : 'font-weight:normal;';
+                const nSize = currentTask.targetNameSize || 18;
+                nameHtml = `<div style="color:${currentTask.targetNameColor}; font-size:${nSize}px; ${nBold}">${currentTask.targetName}</div>`;
+            }
+            const overlayContent = `<div class="text-overlay">${instHtml}${nameHtml}</div>`;
+
+            if (currentTask.targetType === 'image' && currentTask.image) {
+                targetEl.className += ' image-target'; targetEl.style.backgroundImage = `url(${currentTask.image})`; targetEl.innerHTML = overlayContent;
+            } else if (currentTask.targetType === 'color_area') {
+                targetEl.style.border = "none"; targetEl.style.background = "transparent"; targetEl.innerHTML = overlayContent;
+            } else {
+                targetEl.innerHTML = createAdvancedSvg(currentTask.shape || 'circle', currentTask.borderRadiusType || 'none', currentTask.borderType || 'solid', currentTask.borderColor || '#cbd5e1', currentTask.fillType || 'none', currentTask.fillColor || '#ffffff', true) + overlayContent;
+            }
+
+            targetEl.onclick = (e) => {
+                e.stopPropagation();
+                if (document.getElementById('setup-sidebar').style.display === 'flex') {
+                    focusAndHighlightSection(`target-section-box-${appState.currentTaskIndex}`, false);
+                }
+                if (currentTask.tapAudioEnabled && currentTask.targetType !== 'color_area') {
+                    speakText(currentTask.audioPrompt || currentTask.targetName);
+                }
+            };
+
+            stage.appendChild(targetEl);
+
+            // --- オブジェクト生成 ---
+            currentTask.items.forEach((item, idx) => {
+                const obj = document.createElement('div');
+                obj.className = `game-object type-${item.shape || 'circle'}`;
+                obj.id = item.id;
+                
+                const currentSize = item.size || 130;
+                obj.style.width = `${currentSize}px`;
+                obj.style.height = `${currentSize}px`;
+                
+                const iSize = item.textSize || 20;
+
+                if (item.type === 'image' && item.image) {
+                    obj.className += ' image-object'; obj.style.backgroundImage = `url(${item.image})`;
+                    if (item.showText && item.text && item.text.trim() !== "") {
+                        const iBold = item.textBold ? 'font-weight:bold;' : 'font-weight:normal;';
+                        obj.innerHTML = `<div class="text-overlay" style="color:${item.textColor}; font-size:${iSize}px; ${iBold}">${item.text}</div>`;
+                    }
+                } else {
+                    let svgHtml = createAdvancedSvg(item.shape || 'circle', item.borderRadiusType || 'none', item.borderType || 'none', item.borderColor || '#000000', item.fillType || 'color', item.fillColor || '#3b82f6', false);
+                    let txtHtml = "";
+                    if (item.showText && item.text && item.text.trim() !== "") {
+                        const iBold = item.textBold ? 'font-weight:bold;' : 'font-weight:normal;';
+                        txtHtml = `<div class="text-overlay" style="color:${item.textColor}; font-size:${iSize}px; ${iBold}">${item.text}</div>`;
+                    }
+                    obj.innerHTML = svgHtml + txtHtml;
+                }
+
+                obj.setAttribute('data-audio', item.audioText || ''); obj.setAttribute('data-correct', item.isCorrect);
+                setupDragAndDrop(obj, targetEl, currentTask.targetType, idx);
+                stage.appendChild(obj);
+            });
+
+            initTaskPositionOnly();
+        }
+
+        function batchApplyTargetStyles(tIdx) {
+            const src = appState.tasks[tIdx];
+            if (!src || !confirm("このターゲットスタイルを他のすべての課題に適用します。よろしいですか？")) return;
+            appState.tasks.forEach((t) => {
+                t.targetType = src.targetType; t.targetSize = src.targetSize || 170; t.shape = src.shape; t.borderRadiusType = src.borderRadiusType; t.borderType = src.borderType; t.borderColor = src.borderColor; t.fillType = src.fillType; t.fillColor = src.fillColor; t.showTargetName = src.showTargetName; t.targetNameColor = src.targetNameColor; t.targetNameSize = src.targetNameSize; t.targetNameBold = src.targetNameBold; t.showInstruction = src.showInstruction; t.instructionText = src.instructionText; t.instructionColor = src.instructionColor; t.instructionSize = src.instructionSize; t.instructionBold = src.instructionBold; t.tapAudioEnabled = src.tapAudioEnabled;
+            });
+            forceLiveUpdate(); alert("すべての課題のターゲットスタイルを更新しました。");
+        }
+
+        function batchApplyItemStyles(tIdx, iIdx) {
+            const src = appState.tasks[tIdx].items[iIdx];
+            if (!src || !confirm("このオブジェクトの全スタイルを、すべての課題のオブジェクトに一括適用します。よろしいですか？")) return;
+            appState.tasks.forEach((t) => {
+                t.items.forEach((item) => {
+                    item.type = src.type; item.shape = src.shape; item.borderRadiusType = src.borderRadiusType; item.borderType = src.borderType; item.borderColor = src.borderColor; item.fillType = src.fillType; item.fillColor = src.fillColor; item.showText = src.showText; item.textColor = src.textColor; item.textSize = src.textSize; item.textBold = src.textBold;
+                    item.size = src.size || 130;
+                });
+            });
+            forceLiveUpdate(); alert("すべてのオブジェクトのスタイルを更新しました。");
+        }
+
+        function setupAreaResizer() {
+            const resizer = document.getElementById('area-resizer'); let isDragging = false;
+            resizer.addEventListener('pointerdown', (e) => { resizer.setPointerCapture(e.pointerId); isDragging = true; });
+            resizer.addEventListener('pointermove', (e) => {
+                if (!isDragging) return; let pct = Math.round((e.clientY / window.innerHeight) * 100); pct = Math.max(20, Math.min(80, pct));
+                const currentTask = appState.tasks[appState.currentTaskIndex]; if (currentTask) { currentTask.upperHeightPercent = pct; forceLiveUpdate(); }
+            });
+            resizer.addEventListener('pointerup', (e) => { isDragging = false; resizer.releasePointerCapture(e.pointerId); initTaskPositionOnly(); });
+        }
+
+        function speakText(text) { if (!text) return; window.speechSynthesis.cancel(); let u = new SpeechSynthesisUtterance(text); u.lang = 'ja-JP'; u.rate = 0.9; window.speechSynthesis.speak(u); }
+
+        function playPingpong() {
+            if (!appState.soundEnabled) return; const ctx = new (window.AudioContext || window.webkitAudioContext)(); let osc1 = ctx.createOscillator(); let gain1 = ctx.createGain(); osc1.type = 'sine'; osc1.frequency.setValueAtTime(659.25, ctx.currentTime); gain1.gain.setValueAtTime(0.2, ctx.currentTime); gain1.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3); osc1.connect(gain1); gain1.connect(ctx.destination); osc1.start(); osc1.stop(ctx.currentTime + 0.3);
+            setTimeout(() => { let osc2 = ctx.createOscillator(); let gain2 = ctx.createGain(); osc2.type = 'sine'; osc2.frequency.setValueAtTime(783.99, ctx.currentTime); gain2.gain.setValueAtTime(0.2, ctx.currentTime); gain2.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5); osc2.connect(gain2); gain2.connect(ctx.destination); osc2.start(); osc2.stop(ctx.currentTime + 0.5); }, 130);
+        }
+
+        function playWrongSound() {
+            if (!appState.wrongSoundEnabled) return;
+            if (appState.wrongSoundType === 'beep') { const ctx = new (window.AudioContext || window.webkitAudioContext)(); let osc = ctx.createOscillator(); let gain = ctx.createGain(); osc.type = 'sawtooth'; osc.frequency.setValueAtTime(140, ctx.currentTime); gain.gain.setValueAtTime(0.15, ctx.currentTime); gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4); osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.4); } 
+            else if (appState.wrongSoundType === 'speech-custom') { speakText(appState.wrongSoundCustomText || "ちがうよ"); } 
+            else { speakText("ちがうよ"); }
+        }
+
+        function initTaskPositionOnly() {
+            const gameScreen = document.getElementById('game-screen');
+            const targetEl = document.getElementById('task-target-box'); if(!targetEl) return;
+            const currentTask = appState.tasks[appState.currentTaskIndex]; if(!currentTask) return;
+
+            const pct = currentTask.upperHeightPercent || 50;
+            const tSize = currentTask.targetSize || 170;
+            targetEl.style.left = `${(gameScreen.clientWidth / 2) - (tSize / 2)}px`; 
+            targetEl.style.top = `calc(${pct / 2}vh - ${(tSize / 2)}px)`;
+
+            const itemCounts = currentTask.items.length;
+            const lowerCenterY = pct + ((100 - pct) / 2);
+
+            currentTask.items.forEach((item, index) => {
+                const obj = document.getElementById(item.id);
+                if(obj && obj.getAttribute('data-dragging') !== 'true') {
+                    const currentSize = item.size || 130;
+                    const offset = currentSize / 2;
+                    obj.style.left = `${(gameScreen.clientWidth / (itemCounts + 1)) * (index + 1) - offset}px`;
+                    obj.style.top = `calc(${lowerCenterY}vh - ${offset}px)`;
+                    obj.setAttribute('data-initial-left', obj.style.left);
+                    obj.setAttribute('data-initial-top', obj.style.top);
+                }
+            });
+        }
+
+        function setupDragAndDrop(el, targetArea, targetType, itemIdx) {
+            let isDragging = false; let startX, startY, initialX, initialY, hasMoved = false;
+            el.addEventListener('pointerdown', (e) => {
+                el.setPointerCapture(e.pointerId); isDragging = true; hasMoved = false; el.setAttribute('data-dragging', 'true');
+                startX = e.clientX; startY = e.clientY; initialX = el.offsetLeft; initialY = el.offsetTop;
+                el.style.transition = 'none'; el.style.zIndex = "999";
+                if(currentLogData) currentLogData.totalDrags++;
+            });
+            el.addEventListener('pointermove', (e) => {
+                if (!isDragging) return; const dx = e.clientX - startX; const dy = e.clientY - startY;
+                if (Math.abs(dx) > 8 || Math.abs(dy) > 8) hasMoved = true;
+                el.style.left = `${initialX + dx}px`; el.style.top = `${initialY + dy}px`;
+            });
+            el.addEventListener('pointerup', (e) => {
+                if (!isDragging) return; isDragging = false; el.releasePointerCapture(e.pointerId); el.removeAttribute('data-dragging');
+                el.style.transition = 'left 0.2s, top 0.2s';
+                if (!hasMoved) { 
+                    if (document.getElementById('setup-sidebar').style.display === 'flex') {
+                        focusAndHighlightSection(`item-box-card-${appState.currentTaskIndex}-${itemIdx}`, true);
+                    }
+                    speakText(el.getAttribute('data-audio')); 
+                    resetPosition(el); 
+                } 
+                else {
+                    const targetRect = targetArea.getBoundingClientRect(); const elRect = el.getBoundingClientRect();
+                    const elCenterX = elRect.left + elRect.width / 2; const elCenterY = elRect.top + elRect.height / 2;
+                    let isInside = false;
+                    if (targetType === 'color_area') {
+                        const borderLineY = window.innerHeight * ((appState.tasks[appState.currentTaskIndex].upperHeightPercent || 50) / 100);
+                        isInside = (elCenterY < borderLineY);
+                    } else { isInside = (elCenterX >= targetRect.left && elCenterX <= targetRect.right && elCenterY >= targetRect.top && elCenterY <= targetRect.bottom); }
+
+                    if (isInside) {
+                        if (el.getAttribute('data-correct') === 'true') {
+                            if (targetType === 'color_area') {
+                                el.style.left = `${(window.innerWidth / 2) - (el.offsetWidth / 2)}px`;
+                                el.style.top = `calc(${(appState.tasks[appState.currentTaskIndex].upperHeightPercent || 50) / 2}vh - ${(el.offsetHeight / 2)}px)`;
+                            } else {
+                                el.style.left = `${targetRect.left + (targetRect.width - el.offsetWidth)/2}px`; el.style.top = `${targetRect.top + (targetRect.height - el.offsetHeight)/2}px`;
+                            }
+                            handleSuccess();
+                        } else { if(currentLogData) currentLogData.errors++; playWrongSound(); resetPosition(el); }
+                    } else { resetPosition(el); }
+                }
+            });
+        }
+
+        function resetPosition(el) { el.style.zIndex = "20"; el.style.left = el.getAttribute('data-initial-left'); el.style.top = el.getAttribute('data-initial-top'); }
+        function handleSuccess() {
+            playPingpong(); document.getElementById('upper-bg').classList.add('success-flash'); document.getElementById('next-btn').style.display = 'flex';
+            if(currentLogData) { currentLogData.status = '正解クリア'; appState.logs.push(currentLogData); localStorage.setItem('matching_app_logs_v17', JSON.stringify(appState.logs)); currentLogData = null; }
+        }
+        function nextTask() { 
+            appState.currentTaskIndex++; 
+            if (appState.currentTaskIndex < appState.tasks.length) { appState.openTaskCardIndex = appState.currentTaskIndex; }
+            initTask(); renderSetupUI(); 
+        }
+        
+        function toggleTaskCardAccordion(idx) {
+            if (appState.openTaskCardIndex === idx) { appState.openTaskCardIndex = null; } 
+            else {
+                appState.openTaskCardIndex = idx; appState.currentTaskIndex = idx; currentLogData = null; initTask();
+            }
+            renderSetupUI();
+        }
+
+        function updateTaskProp(idx, prop, val) { appState.tasks[idx][prop] = val; localStorage.setItem('matching_app_state_v17', JSON.stringify(appState)); }
+        function updateItemProp(tIdx, iIdx, prop, val) { appState.tasks[tIdx].items[iIdx][prop] = val; localStorage.setItem('matching_app_state_v17', JSON.stringify(appState)); }
+
+        function updateItemTextAndSyncAudio(tIdx, iIdx, val) {
+            appState.tasks[tIdx].items[iIdx].text = val;
+            appState.tasks[tIdx].items[iIdx].audioText = val; 
+            localStorage.setItem('matching_app_state_v17', JSON.stringify(appState));
+            const audioInput = document.getElementById(`item-audio-input-${tIdx}-${iIdx}`);
+            if (audioInput) { audioInput.value = val; }
+        }
+
+        function syncTargetSize(tIdx, val) {
+            let size = parseInt(val); if (isNaN(size)) size = 170; if (size < 80) size = 80; if (size > 400) size = 400;
+            appState.tasks[tIdx].targetSize = size;
+            const slider = document.getElementById(`target-size-slider-${tIdx}`); const input = document.getElementById(`target-size-input-${tIdx}`);
+            if(slider) slider.value = size; if(input) input.value = size;
+            forceLiveUpdate();
+        }
+
+        function syncItemSize(tIdx, iIdx, val) {
+            let size = parseInt(val); if (isNaN(size)) size = 130; if (size < 50) size = 50; if (size > 300) size = 300;
+            appState.tasks[tIdx].items[iIdx].size = size;
+            const slider = document.getElementById(`size-slider-${tIdx}-${iIdx}`); const input = document.getElementById(`size-input-${tIdx}-${iIdx}`);
+            if(slider) slider.value = size; if(input) input.value = size;
+            forceLiveUpdate();
+        }
+
+        function syncTextSize(type, tIdx, iIdx, val) {
+            let size = parseInt(val); if(isNaN(size)) size = 16; if(size < 10) size = 10; if(size > 80) size = 80;
+            let slider, input;
+            if (type === 'targetName') {
+                appState.tasks[tIdx].targetNameSize = size;
+                slider = document.getElementById(`tname-size-slider-${tIdx}`); input = document.getElementById(`tname-size-input-${tIdx}`);
+            } else if (type === 'instruction') {
+                appState.tasks[tIdx].instructionSize = size;
+                slider = document.getElementById(`inst-size-slider-${tIdx}`); input = document.getElementById(`inst-size-input-${tIdx}`);
+            } else if (type === 'itemText') {
+                appState.tasks[tIdx].items[iIdx].textSize = size;
+                slider = document.getElementById(`item-size-slider-${tIdx}-${iIdx}`); input = document.getElementById(`item-size-input-${tIdx}-${iIdx}`);
+            }
+            if(slider) slider.value = size; if(input) input.value = size;
+            forceLiveUpdate();
+        }
+
+        // ================= 教師用UIレンダラー =================
+        function renderSetupUI() {
+            const listDiv = document.getElementById('tasks-list'); listDiv.innerHTML = "";
+            appState.tasks.forEach((task, tIdx) => {
+                const taskBox = document.createElement('div');
+                taskBox.className = 'config-section'; 
+                taskBox.id = `target-section-box-${tIdx}`;
+                taskBox.style.border = appState.currentTaskIndex === tIdx ? '2px solid var(--accent-color)' : '1px solid #cbd5e1';
+                
+                const currentTSize = task.targetSize || 170;
+                const currentTNameSize = task.targetNameSize || 18;
+                const currentInstSize = task.instructionSize || 14;
+                const isCardOpen = appState.openTaskCardIndex === tIdx;
+
+                taskBox.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; background:#f1f5f9; padding:6px; border-radius:4px; cursor:pointer;" onclick="toggleTaskCardAccordion(${tIdx})">
+                        <strong style="color:var(--accent-color); font-size:13px; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                            ${isCardOpen ? '📂' : '📁'} 課題 ${tIdx + 1} : ${task.targetName || '無題'} ${appState.currentTaskIndex === tIdx ? '<span style="color:var(--success-color); font-size:10px; margin-left:4px;">(表示中)</span>' : ''}
+                        </strong>
+                        <div style="display:flex; align-items:center; gap:4px;" onclick="event.stopPropagation();">
+                            <button onclick="removeTask(${tIdx})" class="btn-danger" style="width:auto; padding:3px 8px; font-size:11px; color:white; border:none; border-radius:4px; cursor:pointer;">削除</button>
+                            <button onclick="duplicateTask(${tIdx})" class="btn-success" style="width:auto; padding:3px 8px; font-size:11px; color:white; border:none; border-radius:4px; cursor:pointer; background:#0284c7 !important;">複製</button>
+                            <span style="font-size:11px; font-weight:bold; color:#475569; padding:0 4px; cursor:pointer; width:55px; text-align:center; background:#e2e8f0; border-radius:3px; margin-left:2px;">
+                                ${isCardOpen ? '▲ 閉じる' : '▼ 展開'}
+                            </span>
+                        </div>
+                    </div>
+                    
+                    <div class="task-card-body ${isCardOpen ? 'is-open' : ''}">
+                        <div class="sub-section-title">🎯 ターゲットの設定</div>
+                        <div class="form-group">
+                            <label>ターゲットの形式:</label>
+                            <select onchange="updateTaskProp(${tIdx}, 'targetType', this.value); forceLiveUpdate(); renderSetupUI();">
+                                <option value="shape" ${task.targetType==='shape'?'selected':''}>●■▲★ 基本図形・枠</option>
+                                <option value="image" ${task.targetType==='image'?'selected':''}>🖼 写真・画像</option>
+                                <option value="color_area" ${task.targetType==='color_area'?'selected':''}>🎨 エリア全体の色（背景）</option>
+                            </select>
+                        </div>
+
+                        ${task.targetType !== 'color_area' ? `
+                        <div class="form-group">
+                            <label>📏 ターゲットの大きさ (px):</label>
+                            <div class="size-control-container">
+                                <input type="range" id="target-size-slider-${tIdx}" min="80" max="400" step="5" value="${currentTSize}" oninput="syncTargetSize(${tIdx}, this.value)" class="size-slider">
+                                <input type="number" id="target-size-input-${tIdx}" min="80" max="400" value="${currentTSize}" oninput="syncTargetSize(${tIdx}, this.value)" class="size-num-input">
+                                <span style="font-size:11px; color:#64748b; font-weight:bold;">px</span>
+                            </div>
+                        </div>
+                        ` : ''}
+
+                        ${(task.targetType === 'shape' || task.targetType === 'color_area') ? `
+                            ${task.targetType === 'shape' ? `
+                                <div class="form-group-inline">
+                                    <div>
+                                        <label>形状:</label>
+                                        <select onchange="updateTaskProp(${tIdx}, 'shape', this.value); forceLiveUpdate(); renderSetupUI();">
+                                            <option value="circle" ${task.shape==='circle'?'selected':''}>● まる</option>
+                                            <option value="square" ${task.shape==='square'?'selected':''}>■ しかく</option>
+                                            <option value="triangle" ${task.shape==='triangle'?'selected':''}>▲ さんかく</option>
+                                            <option value="star" ${task.shape==='star'?'selected':''}>★ ほし</option>
+                                        </select>
+                                    </div>
+                                    <div ${task.shape==='circle' ? 'style="display:none;"' : ''}>
+                                        <label>図形の丸み:</label>
+                                        <select onchange="updateTaskProp(${tIdx}, 'borderRadiusType', this.value); forceLiveUpdate();">
+                                            <option value="none" ${task.borderRadiusType==='none'?'selected':''}>丸くしない</option>
+                                            <option value="medium" ${task.borderRadiusType==='medium'?'selected':''}>少し丸くする</option>
+                                            <option value="large" ${task.borderRadiusType==='large'?'selected':''}>かなり丸くする</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>枠の線の種類:</label>
+                                    <select onchange="updateTaskProp(${tIdx}, 'borderType', this.value); forceLiveUpdate(); renderSetupUI();">
+                                        <option value="solid" ${task.borderType==='solid'?'selected':''}>実線</option>
+                                        <option value="dashed" ${task.borderType==='dashed'?'selected':''}>破線</option>
+                                        <option value="none" ${task.borderType==='none'?'selected':''}>枠なし</option>
+                                    </select>
+                                </div>
+                                ${task.borderType !== 'none' ? generateColorPickerUI("枠の色:", task.borderColor || '#cbd5e1', `updateTaskProp(${tIdx}, 'borderColor', this.value); forceLiveUpdate();`, `t-border-color-${tIdx}`) : ''}
+                                <div class="form-group" style="margin-top:10px;">
+                                    <label>塗りの有無:</label>
+                                    <select onchange="updateTaskProp(${tIdx}, 'fillType', this.value); forceLiveUpdate(); renderSetupUI();">
+                                        <option value="none" ${task.fillType==='none'?'selected':''}>塗なし（透明）</option>
+                                        <option value="color" ${task.fillType==='color'?'selected':''}>塗あり</option>
+                                    </select>
+                                </div>
+                                ${task.fillType !== 'none' ? generateColorPickerUI("塗の色:", task.fillColor || '#ffffff', `updateTaskProp(${tIdx}, 'fillColor', this.value); forceLiveUpdate();`, `t-fill-color-${tIdx}`) : ''}
+                            ` : `
+                                ${generateColorPickerUI("🎨 エリア全体の背景色:", task.fillColor || '#ef4444', `updateTaskProp(${tIdx}, 'fillColor', this.value); forceLiveUpdate();`, `t-area-color-${tIdx}`)}
+                            `}
+                        ` : ''}
+                        ${task.targetType === 'image' ? `<div class="form-group"><label>画像をアップロード:</label><input type="file" accept="image/*" onchange="handleImageUpload(this, ${tIdx}, 'task')"></div>` : ''}
+                        
+                        <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0; margin-bottom:8px; margin-top:10px;">
+                            <div class="form-group">
+                                <label><input type="checkbox" ${task.showTargetName?'checked':''} onchange="updateTaskProp(${tIdx}, 'showTargetName', this.checked); forceLiveUpdate(); renderSetupUI();" style="width:auto; margin-right:4px;"> 中に課題名を表示する</label>
+                            </div>
+                            <div id="target-name-sub-settings-${tIdx}" style="display: ${task.showTargetName ? 'block' : 'none'};">
+                                <div class="form-group">
+                                    <label>表示する課題名:</label>
+                                    <input type="text" value="${task.targetName || ''}" oninput="updateTaskProp(${tIdx}, 'targetName', this.value); forceLiveUpdate();">
+                                </div>
+                                ${generateColorPickerUI("文字の色:", task.targetNameColor || '#3b82f6', `updateTaskProp(${tIdx}, 'targetNameColor', this.value); forceLiveUpdate();`, `t-name-color-${tIdx}`)}
+                                <div class="form-group" style="margin-top:8px;">
+                                    <label>🔤 文字の大きさ (px):</label>
+                                    <div class="size-control-container">
+                                        <input type="range" id="tname-size-slider-${tIdx}" min="10" max="80" step="1" value="${currentTNameSize}" oninput="syncTextSize('targetName', ${tIdx}, null, this.value)" class="size-slider">
+                                        <input type="number" id="tname-size-input-${tIdx}" min="10" max="80" value="${currentTNameSize}" oninput="syncTextSize('targetName', ${tIdx}, null, this.value)" class="size-num-input">
+                                        <span style="font-size:11px; color:#64748b; font-weight:bold;">px</span>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>太字:</label>
+                                    <select onchange="updateTaskProp(${tIdx}, 'targetNameBold', this.value==='true'); forceLiveUpdate();"><option value="true" ${task.targetNameBold?'selected':''}>はい</option><option value="false" ${!task.targetNameBold?'selected':''}>いいえ</option></select>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0; margin-bottom:8px;">
+                            <div class="form-group">
+                                <label><input type="checkbox" ${task.showInstruction?'checked':''} onchange="updateTaskProp(${tIdx}, 'showInstruction', this.checked); forceLiveUpdate(); renderSetupUI();" style="width:auto; margin-right:4px;"> 指示文を表示する</label>
+                            </div>
+                            <div id="target-inst-sub-settings-${tIdx}" style="display: ${task.showInstruction ? 'block' : 'none'};">
+                                <div class="form-group">
+                                    <label>表示する指示文:</label>
+                                    <input type="text" value="${task.instructionText || ''}" oninput="updateTaskProp(${tIdx}, 'instructionText', this.value); forceLiveUpdate();">
+                                </div>
+                                ${generateColorPickerUI("文字の色:", task.instructionColor || '#64748b', `updateTaskProp(${tIdx}, 'instructionColor', this.value); forceLiveUpdate();`, `t-inst-color-${tIdx}`)}
+                                <div class="form-group" style="margin-top:8px;">
+                                    <label>🔤 文字の大きさ (px):</label>
+                                    <div class="size-control-container">
+                                        <input type="range" id="inst-size-slider-${tIdx}" min="10" max="80" step="1" value="${currentInstSize}" oninput="syncTextSize('instruction', ${tIdx}, null, this.value)" class="size-slider">
+                                        <input type="number" id="inst-size-input-${tIdx}" min="10" max="80" value="${currentInstSize}" oninput="syncTextSize('instruction', ${tIdx}, null, this.value)" class="size-num-input">
+                                        <span style="font-size:11px; color:#64748b; font-weight:bold;">px</span>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label>太字:</label>
+                                    <select onchange="updateTaskProp(${tIdx}, 'instructionBold', this.value==='true'); forceLiveUpdate();"><option value="true" ${task.instructionBold?'selected':''}>はい</option><option value="false" ${!task.instructionBold?'selected':''}>いいえ</option></select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style="background:#fff3e0; padding:8px; border-radius:6px; border:1px solid #ffe0b2; margin-bottom:8px;">
+                            <div class="form-group">
+                                <label><input type="checkbox" ${task.tapAudioEnabled?'checked':''} onchange="updateTaskProp(${tIdx}, 'tapAudioEnabled', this.checked); forceLiveUpdate();" style="width:auto; margin-right:4px;"> ${task.targetType==='color_area'?'背景エリア':'ターゲットエリア'}をタップで音声を流す</label>
+                            </div>
+                            <div class="form-group">
+                                <label>🔊 再生する音声テキスト:</label>
+                                <input type="text" value="${task.audioPrompt || ''}" oninput="updateTaskProp(${tIdx}, 'audioPrompt', this.value); forceLiveUpdate();">
+                            </div>
+                        </div>
+
+                        <button onclick="batchApplyTargetStyles(${tIdx})" class="batch-apply-btn">🟢 このターゲットスタイルを全ての課題に適用</button>
+
+                        <div class="sub-section-title">🔵 オブジェクトの設定</div>
+                        <div id="items-list-${tIdx}"></div>
+                        <button onclick="addItemToTask(${tIdx})" style="background:#0ea5e9; font-size:12px; padding:6px; width:auto; border:none; color:white; border-radius:4px; cursor:pointer; margin-top:5px;">＋ 選択肢オブジェクトを追加</button>
+                    </div>
+                `;
+                listDiv.appendChild(taskBox);
+                if(isCardOpen) { renderItemsUI(tIdx); }
+            });
+        }
+
+        function renderItemsUI(tIdx) {
+            const container = document.getElementById(`items-list-${tIdx}`); if(!container) return;
+            container.innerHTML = "";
+            const task = appState.tasks[tIdx];
+
+            task.items.forEach((item, iIdx) => {
+                const itemBox = document.createElement('div');
+                itemBox.className = 'item-builder';
+                itemBox.id = `item-box-card-${tIdx}-${iIdx}`;
+                const currentSize = item.size || 130;
+                const currentTxtSize = item.textSize || 20;
+
+                itemBox.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; border-bottom:1px dashed #cbd5e1; padding-bottom:4px;">
+                        <label style="margin:0;"><input type="radio" name="correct-${tIdx}" ${item.isCorrect?'checked':''} onchange="setCorrectItem(${tIdx}, ${iIdx})"> ⭕正解にする</label>
+                        <button onclick="removeItemFromTask(${tIdx}, ${iIdx})" class="btn-danger" style="width:auto; padding:2px 6px; font-size:10px; border:none; color:white; border-radius:3px; cursor:pointer;">✕ 削除</button>
+                    </div>
+
+                    <div class="form-group">
+                        <label>📏 オブジェクトの大きさ (px):</label>
+                        <div class="size-control-container">
+                            <input type="range" id="size-slider-${tIdx}-${iIdx}" min="50" max="300" step="5" value="${currentSize}" oninput="syncItemSize(${tIdx}, ${iIdx}, this.value)" class="size-slider">
+                            <input type="number" id="size-input-${tIdx}-${iIdx}" min="50" max="300" value="${currentSize}" oninput="syncItemSize(${tIdx}, ${iIdx}, this.value)" class="size-num-input">
+                            <span style="font-size:11px; color:#64748b; font-weight:bold;">px</span>
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="margin-top:8px;">
+                        <label>オブジェクトの形式:</label>
+                        <select onchange="updateItemProp(${tIdx}, ${iIdx}, 'type', this.value); forceLiveUpdate(); renderSetupUI();">
+                            <option value="shape" ${item.type==='shape'?'selected':''}>●■▲★ 基本図形</option>
+                            <option value="image" ${item.type==='image'?'selected':''}>🖼 写真・画像</option>
+                        </select>
+                    </div>
+
+                    ${item.type === 'shape' ? `
+                        <div class="form-group-inline">
+                            <div>
+                                <label>形状:</label>
+                                <select onchange="updateItemProp(${tIdx}, ${iIdx}, 'shape', this.value); forceLiveUpdate(); renderSetupUI();">
+                                    <option value="circle" ${item.shape==='circle'?'selected':''}>● まる</option>
+                                    <option value="square" ${item.shape==='square'?'selected':''}>■ しかく</option>
+                                    <option value="triangle" ${item.shape==='triangle'?'selected':''}>▲ さんかく</option>
+                                    <option value="star" ${item.shape==='star'?'selected':''}>★ ほし</option>
+                                </select>
+                            </div>
+                            <div ${item.shape==='circle' ? 'style="display:none;"' : ''}>
+                                <label>図形の丸み:</label>
+                                <select onchange="updateItemProp(${tIdx}, ${iIdx}, 'borderRadiusType', this.value); forceLiveUpdate();">
+                                    <option value="none" ${item.borderRadiusType==='none'?'selected':''}>丸くしない</option>
+                                    <option value="medium" ${item.borderRadiusType==='medium'?'selected':''}>少し丸くする</option>
+                                    <option value="large" ${item.borderRadiusType==='large'?'selected':''}>かなり丸くする</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>枠の線の種類:</label>
+                            <select onchange="updateItemProp(${tIdx}, ${iIdx}, 'borderType', this.value); forceLiveUpdate(); renderSetupUI();">
+                                <option value="none" ${item.borderType==='none'?'selected':''}>枠なし</option>
+                                <option value="solid" ${item.borderType==='solid'?'selected':''}>実線</option>
+                                <option value="dashed" ${item.borderType==='dashed'?'selected':''}>破線</option>
+                            </select>
+                        </div>
+                        ${item.borderType !== 'none' ? generateColorPickerUI("枠の色:", item.borderColor || '#000000', `updateItemProp(${tIdx}, ${iIdx}, 'borderColor', this.value); forceLiveUpdate();`, `i-border-color-${tIdx}-${iIdx}`) : ''}
+                        <div class="form-group" style="margin-top:10px;">
+                            <label>塗りの有無:</label>
+                            <select onchange="updateItemProp(${tIdx}, ${iIdx}, 'fillType', this.value); forceLiveUpdate(); renderSetupUI();">
+                                <option value="color" ${item.fillType==='color'?'selected':''}>塗あり</option>
+                                <option value="none" ${item.fillType==='none'?'selected':''}>塗なし（透明）</option>
+                            </select>
+                        </div>
+                        ${item.fillType !== 'none' ? generateColorPickerUI("塗の色:", item.fillColor || '#3b82f6', `updateItemProp(${tIdx}, ${iIdx}, 'fillColor', this.value); forceLiveUpdate();`, `i-fill-color-${tIdx}-${iIdx}`) : ''}
+                    ` : `
+                        <div class="form-group"><label>写真をアップロード:</label><input type="file" accept="image/*" onchange="handleImageUpload(this, ${tIdx}, 'item', ${iIdx})"></div>
+                    `}
+
+                    <div style="background:#fff; padding:6px; border-radius:4px; border:1px solid #cbd5e1; margin-top:10px;">
+                        <div class="form-group">
+                            <label><input type="checkbox" ${item.showText?'checked':''} onchange="updateItemProp(${tIdx}, ${iIdx}, 'showText', this.checked); forceLiveUpdate(); renderSetupUI();" style="width:auto; margin-right:4px;"> 中に文字を表示する</label>
+                        </div>
+                        <div id="item-text-sub-settings-${tIdx}-${iIdx}" style="display: ${item.showText ? 'block' : 'none'};">
+                            <div class="form-group">
+                                <label>表示する文字:</label>
+                                <input type="text" value="${item.text || ''}" oninput="updateItemTextAndSyncAudio(${tIdx}, ${iIdx}, this.value); forceLiveUpdate();">
+                            </div>
+                            ${generateColorPickerUI("文字の色:", item.textColor || '#ffffff', `updateItemProp(${tIdx}, ${iIdx}, 'textColor', this.value); forceLiveUpdate();`, `i-text-color-${tIdx}-${iIdx}`)}
+                            <div class="form-group" style="margin-top:8px;">
+                                <label>🔤 文字の大きさ (px):</label>
+                                <div class="size-control-container">
+                                    <input type="range" id="item-size-slider-${tIdx}-${iIdx}" min="10" max="80" step="1" value="${currentTxtSize}" oninput="syncTextSize('itemText', ${tIdx}, ${iIdx}, this.value)" class="size-slider">
+                                    <input type="number" id="item-size-input-${tIdx}-${iIdx}" min="10" max="80" value="${currentTxtSize}" oninput="syncTextSize('itemText', ${tIdx}, ${iIdx}, this.value)" class="size-num-input">
+                                    <span style="font-size:11px; color:#64748b; font-weight:bold;">px</span>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>太字:</label>
+                                <select onchange="updateItemProp(${tIdx}, ${iIdx}, 'textBold', this.value==='true'); forceLiveUpdate();"><option value="true" ${item.textBold?'selected':''}>はい</option><option value="false" ${!item.textBold?'selected':''}>いいえ</option></select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group" style="margin-top:6px;">
+                        <label>🔊 タップされた時の音声:</label>
+                        <input type="text" id="item-audio-input-${tIdx}-${iIdx}" value="${item.audioText || ''}" oninput="updateItemProp(${tIdx}, ${iIdx}, 'audioText', this.value);">
+                    </div>
+                    <button onclick="batchApplyItemStyles(${tIdx}, ${iIdx})" class="batch-apply-btn">🔵 このスタイルを全ての課題に適用</button>
+                `;
+                container.appendChild(itemBox);
+            });
+        }
+
+        function setCorrectItem(tIdx, iIdx) { appState.tasks[tIdx].items.forEach((item, idx) => { item.isCorrect = (idx === iIdx); }); forceLiveUpdate(); }
+        
+        function addNewTaskConfig() {
+            appState.tasks.push({
+                targetName: "新しい課題", targetType: "shape", targetSize: 170, shape: "circle", borderRadiusType: "none", borderType: "solid", borderColor: "#3b82f6", fillType: "none", fillColor: "#ffffff",
+                showTargetName: true, targetNameColor: "#3b82f6", targetNameSize: 18, targetNameBold: true,
+                showInstruction: true, instructionText: "ここにい入れね", instructionColor: "#64748b", instructionSize: 14, instructionBold: false,
+                audioPrompt: "あたらしいかだい", tapAudioEnabled: true, upperHeightPercent: 50, upperBg: "#ffffff", lowerBg: "#f8fafc",
+                items: [
+                    { id: "i_" + Date.now() + "_1", type: "shape", shape: "circle", borderRadiusType: "none", borderType: "none", borderColor: "#000000", fillType: "color", fillColor: "#3b82f6", showText: true, text: "まる", textColor: "#ffffff", textSize: 20, textBold: true, audioText: "まる", isCorrect: true, size: 130 },
+                    { id: "i_" + Date.now() + "_2", type: "shape", shape: "square", borderRadiusType: "none", borderType: "none", borderColor: "#000000", fillType: "color", fillColor: "#ef4444", showText: true, text: "しかく", textColor: "#ffffff", textSize: 20, textBold: true, audioText: "しかく", isCorrect: false, size: 130 }
+                ]
+            });
+            appState.currentTaskIndex = appState.tasks.length - 1; 
+            appState.openTaskCardIndex = appState.tasks.length - 1; 
+            currentLogData = null; 
+            forceLiveUpdate(); 
+            renderSetupUI();
+        }
+
+        function duplicateTask(idx) {
+            const original = appState.tasks[idx];
+            if (!original) return;
+            let clone = JSON.parse(JSON.stringify(original));
+            clone.targetName = (clone.targetName || "無題") + " (コピー)";
+            if (clone.items) {
+                clone.items.forEach((item, iIdx) => {
+                    item.id = "i_" + Date.now() + "_" + idx + "_" + iIdx;
+                });
+            }
+            appState.tasks.push(clone);
+            appState.currentTaskIndex = appState.tasks.length - 1;
+            appState.openTaskCardIndex = appState.tasks.length - 1;
+            currentLogData = null;
+            forceLiveUpdate();
+            renderSetupUI();
+            setTimeout(() => {
+                const scrollBody = document.getElementById('sidebar-scroll-body');
+                if (scrollBody) { scrollBody.scrollTop = scrollBody.scrollHeight; }
+            }, 100);
+        }
+        
+        function removeTask(idx) { appState.tasks.splice(idx, 1); if(appState.currentTaskIndex >= appState.tasks.length) appState.currentTaskIndex = Math.max(0, appState.tasks.length - 1); appState.openTaskCardIndex = appState.currentTaskIndex; currentLogData = null; forceLiveUpdate(); renderSetupUI(); }
+        function addItemToTask(tIdx) { appState.tasks[tIdx].items.push({ id: "i_" + Date.now(), type: "shape", shape: "circle", borderRadiusType: "none", borderType: "none", borderColor: "#000000", fillType: "color", fillColor: "#a855f7", showText: true, text: "", textColor: "#ffffff", textSize: 20, textBold: true, audioText: "", isCorrect: false, size: 130 }); forceLiveUpdate(); renderSetupUI(); }
+        function removeItemFromTask(tIdx, iIdx) { appState.tasks[tIdx].items.splice(iIdx, 1); forceLiveUpdate(); renderSetupUI(); }
+        
+        function handleImageUpload(input, tIdx, type, iIdx = null) {
+            const file = input.files[0]; if (!file) return;
+            const reader = new FileReader(); 
+            reader.onload = function(e) {
+                if (type === 'task') { appState.tasks[tIdx].image = e.target.result; } 
+                else { appState.tasks[tIdx].items[iIdx].type = 'image'; appState.tasks[tIdx].items[iIdx].image = e.target.result; }
+                forceLiveUpdate(); renderSetupUI();
+            }; 
+            reader.readAsDataURL(file);
+        }
+
+        function renderLogsTable() {
+            const tbody = document.getElementById('log-table-body'); if(!tbody) return;
+            tbody.innerHTML = "";
+            [...appState.logs].reverse().forEach(log => {
+                const tr = document.createElement('tr'); tr.innerHTML = `<td>${log.timestamp}</td><td>${log.studentName}</td><td>No.${log.taskIndex}</td><td>${log.status}</td><td>${log.errors}</td>`; tbody.appendChild(tr);
+            });
+        }
+        function clearLogs() { if(confirm("学習記録をリセットしますか？")) { appState.logs = []; localStorage.removeItem('matching_app_logs_v17'); renderLogsTable(); } }
+
+        function downloadIntegratedCSV() {
+            let csvRows = [];
+            csvRows.push(`"DATA_TYPE","METADATA"`);
+            csvRows.push(`"StudentName","${appState.studentName}"`); csvRows.push(`"SoundEnabled","${appState.soundEnabled}"`); csvRows.push(`"WrongSoundEnabled","${appState.wrongSoundEnabled}"`); csvRows.push(`"WrongSoundType","${appState.wrongSoundType}"`); csvRows.push(`"WrongSoundCustomText","${appState.wrongSoundCustomText}"`);
+            csvRows.push(`"ColorPalette","${appState.colorPalette.join(',')}"`);
+            csvRows.push([]); 
+            csvRows.push(`"DATA_TYPE","TASKS_CONFIG_BASE64"`);
+            const encodedTasks = btoa(unescape(encodeURIComponent(JSON.stringify(appState.tasks)))); csvRows.push(`"${encodedTasks}"`); csvRows.push([]); 
+            csvRows.push(`"DATA_TYPE","HISTORY_LOGS"`); csvRows.push(`"日時","生徒名","課題No","ターゲット名","結果","誤答回数","総移動数"`);
+            appState.logs.forEach(log => { csvRows.push(`"${log.timestamp}","${log.studentName}","${log.taskIndex}","${log.targetName}","${log.status}","${log.errors}","${log.totalDrags}"`); });
+            const csvString = "\uFEFF" + csvRows.map(row => Array.isArray(row) ? row.join(",") : row).join("\n"); const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `生徒設定・記録_${appState.studentName || '未登録'}.csv`; link.click();
+        }
+
+        function importIntegratedCSV(input) {
+            const file = input.files[0]; if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result; const lines = text.split(/\r?\n/);
+                let importedName = ""; let importedSound = true; let importedWrongSound = true; let importedWrongType = "speech-default"; let importedWrongText = ""; let importedTasks = null; let importedLogs = []; let importedPalette = null; let parseMode = "";
+                for(let i=0; i<lines.length; i++) {
+                    let line = lines[i].trim(); if(!line) continue;
+                    let cells = line.split('","').map(c => c.replace(/^"|"$/g, ''));
+                    if(cells[0] === "DATA_TYPE") { parseMode = cells[1]; continue; }
+                    if(parseMode === "METADATA") {
+                        if(cells[0] === "StudentName") importedName = cells[1]; if(cells[0] === "SoundEnabled") importedSound = (cells[1] === "true"); if(cells[0] === "WrongSoundEnabled") importedWrongSound = (cells[1] === "true"); if(cells[0] === "WrongSoundType") importedWrongType = cells[1]; if(cells[0] === "WrongSoundCustomText") importedWrongText = cells[1];
+                        if(cells[0] === "ColorPalette" && cells[1]) importedPalette = cells[1].split(',');
+                    } else if(parseMode === "TASKS_CONFIG_BASE64") {
+                        try { const decodedJson = decodeURIComponent(escape(atob(cells[0]))); importedTasks = JSON.parse(decodedJson); } catch(err) { console.error(err); }
+                    } else if(parseMode === "HISTORY_LOGS") {
+                        if(cells[0] === "日時" || cells[0] === "DATA_TYPE") continue; 
+                        if(cells.length >= 5) { importedLogs.push({ timestamp: cells[0], studentName: cells[1], taskIndex: parseInt(cells[2]) || 1, targetName: cells[3], status: cells[4], errors: parseInt(cells[5]) || 0, totalDrags: parseInt(cells[6]) || 0 }); }
+                    }
+                }
+                if(importedTasks) {
+                    importedTasks.forEach(t => { 
+                        if(!t.targetSize) t.targetSize = 170;
+                        if(t.tapAudioEnabled === undefined) t.tapAudioEnabled = true;
+                        if(isNaN(t.targetNameSize)) t.targetNameSize = 18;
+                        if(isNaN(t.instructionSize)) t.instructionSize = 14;
+                        if(t.items) t.items.forEach(i => { 
+                            if(!i.size) i.size = 130; 
+                            if(isNaN(i.textSize)) i.textSize = 20;
+                        }); 
+                    });
+                    appState.studentName = importedName || appState.studentName; appState.soundEnabled = importedSound; appState.wrongSoundEnabled = importedWrongSound; appState.wrongSoundType = importedWrongType; appState.wrongSoundCustomText = importedWrongText; appState.tasks = importedTasks; appState.logs = importedLogs; appState.currentTaskIndex = 0; appState.openTaskCardIndex = 0; currentLogData = null;
+                    if(importedPalette && importedPalette.length === 8) appState.colorPalette = importedPalette;
+                    
+                    document.getElementById('student-name').value = appState.studentName; document.getElementById('sound-effect-toggle').checked = appState.soundEnabled; document.getElementById('wrong-sound-toggle').checked = appState.wrongSoundEnabled; document.getElementById('wrong-sound-type').value = appState.wrongSoundType; document.getElementById('wrong-sound-custom-text').value = appState.wrongSoundCustomText;
+                    toggleWrongSoundSection(); localStorage.setItem('matching_app_state_v17', JSON.stringify(appState)); localStorage.setItem('matching_app_logs_v17', JSON.stringify(appState.logs));
+                    alert(`📥 ${appState.studentName} さんのデータを読み込みました！`); forceLiveUpdate(); renderSetupUI(); renderLogsTable();
+                } else { alert("⚠️ データが破損しているためインポートできませんでした。"); }
+            };
+            reader.readAsText(file); input.value = ""; 
+        }
+    </script>
+</body>
+</html>
